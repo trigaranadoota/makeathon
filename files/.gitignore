@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+
+# Data & Models
+# Keeping yolov8n.pt as it's required for the demo and small (~6MB)
+# yolov8n.pt
+
+# Local Demo Data (Defect logs and simulated cloud storage)
+backend/demo_defects/
+backend/demo_cloud/
+*.jpg
+*.png
+
+# OS
+.DS_Store
+Thumbs.db

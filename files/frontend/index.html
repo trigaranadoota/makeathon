@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>VisionQC — Industrial Defect Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+<style>
+/* ═══════════════════════════════════════
+   DESIGN TOKENS
+═══════════════════════════════════════ */
+:root{
+  --bg:      #0a0b0e;
+  --surf:    #111318;
+  --panel:   #161820;
+  --bdr:     #1e2128;
+  --bdr2:    #2a2d38;
+  --text:    #e8eaf0;
+  --muted:   #5a5f72;
+  --accent:  #00e5ff;
+  --green:   #00e676;
+  --red:     #ff1744;
+  --amber:   #ffab00;
+  --head:    'Syne',sans-serif;
+  --mono:    'IBM Plex Mono',monospace;
+  --body:    'DM Sans',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--body);overflow:hidden}
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-thumb{background:var(--bdr2);border-radius:2px}
+
+/* ═══════════════════════════════════════
+   LAYOUT: navbar + two main columns
+═══════════════════════════════════════ */
+.app{display:flex;flex-direction:column;height:100vh}
+
+/* ── Navbar ── */
+.nav{
+  height:50px;flex-shrink:0;
+  background:var(--surf);border-bottom:1px solid var(--bdr);
+  display:flex;align-items:center;justify-content:space-between;padding:0 20px;
+}
+.nav-logo{font-family:var(--head);font-size:17px;font-weight:800;letter-spacing:.05em}
+.nav-logo span{color:var(--accent)}
+.nav-tabs{display:flex;gap:28px}
+.nav-tab{
+  font-family:var(--mono);font-size:10px;font-weight:600;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);cursor:pointer
+}
+.nav-tab.on{color:var(--accent);border-bottom:1px solid var(--accent);padding-bottom:2px}
+.nav-right{display:flex;align-items:center;gap:12px}
+.pill{
+  display:flex;align-items:center;gap:7px;
+  background:var(--panel);border:1px solid var(--bdr2);
+  padding:5px 13px;border-radius:20px;
+  font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 1.6s ease-in-out infinite}
+.dot.red{background:var(--red);animation:none}
+.dot.amber{background:var(--amber)}
+.dot.off{background:var(--muted);animation:none}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.75)}}
+
+/* ── Body: left camera panel | right sidebar ── */
+.body{flex:1;display:grid;grid-template-columns:1fr 360px;overflow:hidden}
+
+/* ════════════════════════════════════════
+   LEFT — CAMERA PANEL
+════════════════════════════════════════ */
+.cam-col{
+  display:flex;flex-direction:column;
+  border-right:1px solid var(--bdr);overflow:hidden;
+}
+
+/* Camera header */
+.cam-header{
+  height:42px;flex-shrink:0;
+  background:var(--surf);border-bottom:1px solid var(--bdr);
+  display:flex;align-items:center;justify-content:space-between;padding:0 16px;
+}
+.cam-title{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.cam-badge{
+  font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+  display:flex;align-items:center;gap:6px;color:var(--muted)
+}
+
+/* Camera viewport */
+.cam-view{
+  position:relative;flex:1;background:#060709;overflow:hidden;
+}
+#live-feed{width:100%;height:100%;object-fit:cover;display:none}
+.no-feed{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:12px;
+  font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--muted)
+}
+.no-feed svg{opacity:.2}
+
+/* Corner brackets */
+.corner{position:absolute;width:18px;height:18px;border-color:var(--accent);border-style:solid;opacity:.45}
+.tl{top:10px;left:10px;border-width:1px 0 0 1px}
+.tr{top:10px;right:10px;border-width:1px 1px 0 0}
+.bl{bottom:10px;left:10px;border-width:0 0 1px 1px}
+.br{bottom:10px;right:10px;border-width:0 1px 1px 0}
+
+/* Scan line */
+.scan{
+  position:absolute;left:0;right:0;height:1px;pointer-events:none;z-index:5;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  opacity:.5;animation:scan 2.5s linear infinite
+}
+@keyframes scan{from{top:0%}to{top:100%}}
+
+/* PASS/FAIL badge */
+#result-badge{
+  position:absolute;bottom:14px;right:14px;z-index:10;
+  padding:7px 16px;border-radius:2px;
+  font-family:var(--mono);font-size:13px;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;
+  opacity:0;transition:opacity .25s
+}
+#result-badge.pass{background:var(--green);color:#000;opacity:1}
+#result-badge.fail{background:var(--red);color:#fff;opacity:1}
+
+/* HUD overlay */
+.hud{
+  position:absolute;bottom:0;left:0;right:0;
+  padding:12px 16px;
+  background:linear-gradient(to top,rgba(0,0,0,.7) 0%,transparent 100%);
+  pointer-events:none;z-index:6;
+  display:flex;justify-content:space-between;align-items:flex-end
+}
+.hud-left{display:flex;flex-direction:column;gap:3px}
+.hud-chip{
+  display:inline-block;
+  font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  background:rgba(0,229,255,.15);border:1px solid rgba(0,229,255,.3);
+  padding:2px 8px;color:var(--accent)
+}
+.hud-right{display:flex;gap:16px}
+.hud-stat{text-align:right}
+.hud-stat-val{font-family:var(--mono);font-size:18px;font-weight:700;color:var(--text)}
+.hud-stat-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+
+/* Stats strip */
+.stats-strip{
+  flex-shrink:0;height:90px;
+  display:grid;grid-template-columns:repeat(5,1fr);
+  border-top:1px solid var(--bdr);background:var(--surf)
+}
+.stat-cell{
+  padding:12px 16px;border-right:1px solid var(--bdr);
+  display:flex;flex-direction:column;gap:5px
+}
+.stat-cell:last-child{border-right:none}
+.stat-lbl{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.stat-val{font-family:var(--mono);font-size:20px;font-weight:700;color:var(--text);transition:color .3s}
+.stat-val.green{color:var(--green)}
+.stat-val.red{color:var(--red)}
+.stat-val.amber{color:var(--amber)}
+.stat-sub{font-family:var(--mono);font-size:9px;color:var(--muted)}
+
+/* ════════════════════════════════════════
+   RIGHT — SIDEBAR
+════════════════════════════════════════ */
+.sidebar{display:flex;flex-direction:column;background:var(--surf);overflow:hidden}
+
+/* Section header */
+.sec-hdr{
+  padding:10px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0;
+  display:flex;align-items:center;justify-content:space-between;
+  font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)
+}
+.sec-hdr span:last-child{color:var(--text)}
+
+/* ── Controls ── */
+.controls{padding:12px 16px;display:flex;flex-direction:column;gap:8px;flex-shrink:0;border-bottom:1px solid var(--bdr)}
+.btn{
+  width:100%;padding:10px;border:none;border-radius:2px;cursor:pointer;
+  font-family:var(--mono);font-size:10px;font-weight:700;
+  letter-spacing:.12em;text-transform:uppercase;transition:all .2s;
+  display:flex;align-items:center;justify-content:center;gap:8px
+}
+.btn-start{background:var(--accent);color:#000}
+.btn-start:hover{background:#33eaff}
+.btn-start:disabled{background:var(--bdr2);color:var(--muted);cursor:not-allowed}
+.btn-stop{background:var(--red);color:#fff}
+.btn-stop:hover{background:#ff4569}
+.btn-stop:disabled{background:var(--bdr2);color:var(--muted);cursor:not-allowed}
+.btn-reset{background:transparent;color:var(--text);border:1px solid var(--bdr2)}
+.btn-reset:hover{border-color:var(--text)}
+
+/* ── Sim stats panel ── */
+.sim-panel{padding:14px 16px;flex-shrink:0;border-bottom:1px solid var(--bdr)}
+.sim-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sim-card{
+  background:var(--panel);border:1px solid var(--bdr2);border-radius:4px;
+  padding:12px;display:flex;flex-direction:column;gap:4px
+}
+.sim-val{font-family:var(--mono);font-size:24px;font-weight:700}
+.sim-val.green{color:var(--green)}
+.sim-val.red{color:var(--red)}
+.sim-card-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+.sim-note{
+  margin-top:10px;font-family:var(--mono);font-size:9px;color:var(--muted);
+  line-height:1.7;letter-spacing:.05em
+}
+.sim-note strong{color:var(--amber)}
+
+/* ── AWS sync block ── */
+.aws-block{padding:10px 16px;flex-shrink:0;border-bottom:1px solid var(--bdr)}
+.aws-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0}
+.aws-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.aws-val{font-family:var(--mono);font-size:10px;font-weight:700;color:var(--accent);display:flex;align-items:center;gap:6px}
+.spin{
+  width:8px;height:8px;border:1.5px solid var(--accent);
+  border-top-color:transparent;border-radius:50%;
+  animation:spin .7s linear infinite;display:none
+}
+.spin.on{display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Defect breakdown bars ── */
+.bars{padding:12px 16px;flex-shrink:0;border-bottom:1px solid var(--bdr)}
+.bar-row{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.bar-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);width:72px;flex-shrink:0}
+.bar-track{flex:1;height:4px;background:var(--bdr2);border-radius:2px;overflow:hidden}
+.bar-fill{height:100%;border-radius:2px;transition:width .5s ease}
+.bar-num{font-family:var(--mono);font-size:9px;color:var(--text);width:24px;text-align:right}
+
+/* ── Defect log ── */
+.log-header{padding:10px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0;display:flex;justify-content:space-between}
+.log-count{font-family:var(--mono);font-size:9px;color:var(--accent);font-weight:700}
+.log-scroll{flex:1;overflow-y:auto;min-height:0}
+.log-empty{padding:28px 16px;text-align:center;font-family:var(--mono);font-size:10px;color:var(--muted);line-height:1.8}
+.log-entry{
+  padding:9px 16px;border-bottom:1px solid var(--bdr);
+  display:flex;flex-direction:column;gap:3px;
+  animation:fadeIn .3s ease
+}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.log-top{display:flex;justify-content:space-between;align-items:center}
+.log-badge{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.1em;padding:2px 7px;border-radius:1px}
+.log-badge.fail{background:rgba(255,23,68,.14);color:var(--red)}
+.log-badge.pass{background:rgba(0,230,118,.11);color:var(--green)}
+.log-ts{font-family:var(--mono);font-size:9px;color:var(--muted)}
+.log-detail{font-family:var(--mono);font-size:9px;color:var(--muted)}
+.log-detail b{color:var(--text);font-weight:600}
+.log-url{font-family:var(--mono);font-size:8px;color:var(--accent);opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ── Toast ── */
+.toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:999;display:flex;flex-direction:column;gap:6px;align-items:center}
+.toast{
+  background:var(--panel);border:1px solid var(--bdr2);
+  padding:9px 18px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;
+  display:flex;align-items:center;gap:10px;border-radius:2px;
+  animation:tin .3s ease, tout .3s ease 2.7s forwards
+}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes tout{to{opacity:0}}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ══ NAVBAR ══ -->
+  <nav class="nav">
+    <div class="nav-logo">Vision<span>QC</span></div>
+    <div class="nav-tabs">
+      <span class="nav-tab on">Live Inspection</span>
+      <span class="nav-tab">History</span>
+      <span class="nav-tab">Calibration</span>
+      <span class="nav-tab">Diagnostics</span>
+    </div>
+    <div class="nav-right">
+      <div class="pill">
+        <div class="dot" id="sys-dot"></div>
+        <span id="sys-txt">CONNECTING...</span>
+      </div>
+      <div class="pill" style="color:var(--muted)">
+        <span id="gpu-lbl">...</span>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ══ BODY ══ -->
+  <div class="body">
+
+    <!-- ─── LEFT: Camera + Stats ─── -->
+    <div class="cam-col">
+
+      <!-- header -->
+      <div class="cam-header">
+        <span class="cam-title">Neural Core Feed — CAM 01</span>
+        <div class="cam-badge">
+          <div class="dot" id="cam-dot" style="background:var(--muted);animation:none"></div>
+          <span id="cam-status">AWAITING BACKEND</span>
+        </div>
+      </div>
+
+      <!-- viewport -->
+      <div class="cam-view" id="cam-view">
+        <div class="corner tl"></div>
+        <div class="corner tr"></div>
+        <div class="corner bl"></div>
+        <div class="corner br"></div>
+        <div class="scan" id="scanline" style="display:none"></div>
+
+        <!-- placeholder -->
+        <div class="no-feed" id="no-feed">
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+            <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+          </svg>
+          AWAITING BACKEND CONNECTION<br/>
+          <span style="font-size:9px;margin-top:4px">Start backend then refresh</span>
+        </div>
+
+        <!-- live feed (MJPEG from FastAPI /stream) -->
+        <img id="live-feed" src="" alt="live"/>
+
+        <!-- HUD overlay -->
+        <div class="hud">
+          <div class="hud-left">
+            <span class="hud-chip" id="detect-chip">SYSTEM IDLE</span>
+            <span style="font-family:var(--mono);font-size:8px;color:rgba(255,255,255,.4);letter-spacing:.1em">YOLOv8n · COCO · GPU/CPU AUTO</span>
+          </div>
+          <div class="hud-right">
+            <div class="hud-stat">
+              <div class="hud-stat-val" id="hud-rate">0.0%</div>
+              <div class="hud-stat-lbl">Defect Rate</div>
+            </div>
+            <div class="hud-stat">
+              <div class="hud-stat-val" id="hud-conf">—</div>
+              <div class="hud-stat-lbl">Last Conf.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- result badge -->
+        <div id="result-badge">✓ PASS</div>
+      </div>
+
+      <!-- stats strip -->
+      <div class="stats-strip">
+        <div class="stat-cell">
+          <div class="stat-lbl">Inspected</div>
+          <div class="stat-val" id="s-insp">0</div>
+          <div class="stat-sub">objects · session</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-lbl">Defects</div>
+          <div class="stat-val red" id="s-def">0</div>
+          <div class="stat-sub">fill or seal fail</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-lbl">Rate</div>
+          <div class="stat-val amber" id="s-rate">0.0%</div>
+          <div class="stat-sub">session average</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-lbl">S3 Uploads</div>
+          <div class="stat-val green" id="s-upl">0</div>
+          <div class="stat-sub">defect images</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-lbl">Pending</div>
+          <div class="stat-val" id="s-pend">0</div>
+          <div class="stat-sub">upload queue</div>
+        </div>
+      </div>
+    </div><!-- /cam-col -->
+
+    <!-- ─── RIGHT: Sidebar ─── -->
+    <div class="sidebar">
+
+      <!-- Controls -->
+      <div class="sec-hdr">
+        <span>SYSTEM CONTROLS</span>
+        <span id="detect-badge" style="color:var(--muted)">IDLE</span>
+      </div>
+      <div class="controls">
+        <button class="btn btn-start" id="btn-start">▶&nbsp; START INSPECTION</button>
+        <button class="btn btn-stop"  id="btn-stop"  disabled>■&nbsp; STOP INSPECTION</button>
+        <button class="btn btn-reset" id="btn-reset">↺&nbsp; RESET SESSION</button>
+      </div>
+
+      <!-- 3D Sim stats -->
+      <div class="sec-hdr">
+        <span>3D SIMULATION — PYBULLET</span>
+        <span id="sim-status-lbl" style="color:var(--amber)">IDLE LOOP</span>
+      </div>
+      <div class="sim-panel">
+        <div class="sim-grid">
+          <div class="sim-card">
+            <div class="sim-val green" id="sim-pass">0</div>
+            <div class="sim-card-lbl">Sim Passes</div>
+          </div>
+          <div class="sim-card">
+            <div class="sim-val red" id="sim-fail">0</div>
+            <div class="sim-card-lbl">Sim Rejects</div>
+          </div>
+        </div>
+        <div class="sim-note">
+          PyBullet window opens on your desktop automatically.<br/>
+          <strong>Idle loop active:</strong> bottles run continuously.<br/>
+          Real detections override the idle sequence.
+        </div>
+      </div>
+
+      <!-- AWS sync -->
+      <div class="sec-hdr"><span>CLOUD SYNC — AWS S3</span></div>
+      <div class="aws-block">
+        <div class="aws-row">
+          <span class="aws-lbl">STATUS</span>
+          <span class="aws-val"><div class="spin" id="aws-spin"></div><span id="aws-txt">STANDBY</span></span>
+        </div>
+        <div class="aws-row">
+          <span class="aws-lbl">REGION</span>
+          <span class="aws-val">ap-south-1</span>
+        </div>
+        <div class="aws-row">
+          <span class="aws-lbl">FACTORY ID</span>
+          <span class="aws-val">DEMO_FACTORY_001</span>
+        </div>
+        <div class="aws-row">
+          <span class="aws-lbl">UPLOADED</span>
+          <span class="aws-val" id="aws-count">0 files</span>
+        </div>
+      </div>
+
+      <!-- Defect breakdown -->
+      <div class="sec-hdr"><span>DEFECT BREAKDOWN</span></div>
+      <div class="bars">
+        <div class="bar-row">
+          <div class="bar-lbl">FILL ERR</div>
+          <div class="bar-track"><div class="bar-fill" id="b-fill" style="width:0%;background:var(--amber)"></div></div>
+          <div class="bar-num" id="bn-fill">0</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-lbl">SEAL ERR</div>
+          <div class="bar-track"><div class="bar-fill" id="b-seal" style="width:0%;background:var(--red)"></div></div>
+          <div class="bar-num" id="bn-seal">0</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-lbl">BOTH ERR</div>
+          <div class="bar-track"><div class="bar-fill" id="b-both" style="width:0%;background:#7c4dff"></div></div>
+          <div class="bar-num" id="bn-both">0</div>
+        </div>
+      </div>
+
+      <!-- Defect log -->
+      <div class="log-header sec-hdr" style="border-top:none">
+        <span>LIVE DEFECT LOG</span>
+        <span class="log-count" id="log-count">0 events</span>
+      </div>
+      <div class="log-scroll" id="log-scroll">
+        <div class="log-empty" id="log-empty">
+          No detections yet.<br/>
+          Place a bottle in front of the camera<br/>
+          and press START INSPECTION.
+        </div>
+      </div>
+
+    </div><!-- /sidebar -->
+  </div><!-- /body -->
+</div><!-- /app -->
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+/* ═══════════════════════════════════════════
+   CONFIG
+═══════════════════════════════════════════ */
+const API         = 'http://localhost:8000';
+const STREAM_URL  = API + '/stream';
+const POLL_MS     = 1200;
+
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+let isDetecting  = false;
+let logEntries   = [];
+let uploadsDone  = 0;
+let prevDefects  = 0;
+let lastBadge    = null;
+
+/* ═══════════════════════════════════════════
+   SHORTCUTS
+═══════════════════════════════════════════ */
+const $ = id => document.getElementById(id);
+
+const feed       = $('live-feed');
+const noFeed     = $('no-feed');
+const scanline   = $('scanline');
+const badge      = $('result-badge');
+const btnStart   = $('btn-start');
+const btnStop    = $('btn-stop');
+const btnReset   = $('btn-reset');
+
+/* ═══════════════════════════════════════════
+   HEALTH — probe backend
+═══════════════════════════════════════════ */
+async function checkHealth(){
+  try{
+    const r = await fetch(API+'/health',{signal:AbortSignal.timeout(3000)});
+    const d = await r.json();
+    $('gpu-lbl').textContent   = d.compute || 'CONNECTED';
+    $('sys-dot').className     = 'dot';
+    $('sys-txt').textContent   = 'BACKEND ONLINE';
+    $('cam-dot').style.cssText = 'background:var(--green)';
+    $('cam-status').textContent= 'LIVE FEED ACTIVE';
+    // Wire up MJPEG stream
+    feed.src       = STREAM_URL;
+    feed.style.display = 'block';
+    noFeed.style.display = 'none';
+    scanline.style.display = 'block';
+    $('sim-status-lbl').style.color = 'var(--green)';
+    $('sim-status-lbl').textContent = d.sim_ready ? 'RUNNING' : 'STARTING...';
+  }catch(e){
+    $('gpu-lbl').textContent = 'OFFLINE';
+    $('sys-dot').className   = 'dot red';
+    $('sys-txt').textContent = 'BACKEND OFFLINE';
+    setTimeout(checkHealth, 4000);
+  }
+}
+
+/* ═══════════════════════════════════════════
+   CONTROLS
+═══════════════════════════════════════════ */
+btnStart.addEventListener('click', async ()=>{
+  try{
+    await fetch(API+'/detection/start',{method:'POST'});
+    isDetecting     = true;
+    prevDefects     = 0;
+    btnStart.disabled = true;
+    btnStop.disabled  = false;
+    $('detect-badge').textContent = '● ACTIVE';
+    $('detect-badge').style.color = 'var(--green)';
+    $('detect-chip').textContent  = 'NEURAL CORE ACTIVE';
+    $('aws-spin').classList.add('on');
+    $('aws-txt').textContent = 'UPLOADING';
+    toast('Inspection started','green');
+  }catch{ toast('Backend unreachable','red'); }
+});
+
+btnStop.addEventListener('click', async ()=>{
+  try{
+    await fetch(API+'/detection/stop',{method:'POST'});
+    isDetecting       = false;
+    btnStart.disabled = false;
+    btnStop.disabled  = true;
+    $('detect-badge').textContent = 'IDLE';
+    $('detect-badge').style.color = 'var(--muted)';
+    $('detect-chip').textContent  = 'SYSTEM IDLE';
+    $('aws-spin').classList.remove('on');
+    $('aws-txt').textContent = 'STANDBY';
+    badge.className = 'result-badge';
+    badge.style.opacity = '0';
+    toast('Inspection stopped','amber');
+  }catch{ toast('Backend unreachable','red'); }
+});
+
+btnReset.addEventListener('click', async ()=>{
+  if(isDetecting){
+    await fetch(API+'/detection/stop',{method:'POST'});
+    isDetecting = false; btnStart.disabled=false; btnStop.disabled=true;
+    $('detect-badge').textContent='IDLE';$('detect-badge').style.color='var(--muted)';
+    $('detect-chip').textContent='SYSTEM IDLE';
+    $('aws-spin').classList.remove('on');$('aws-txt').textContent='STANDBY';
+  }
+  uploadsDone=0; logEntries=[]; prevDefects=0;
+  renderLog(); updateStats(0,0,0,0,0,0,0);
+  $('hud-rate').textContent='0.0%'; $('hud-conf').textContent='—';
+  $('aws-count').textContent='0 files';
+  setBars(0,0,0,1);
+  toast('Session reset','accent');
+});
+
+/* ═══════════════════════════════════════════
+   POLLING
+═══════════════════════════════════════════ */
+async function pollStats(){
+  if(!isDetecting) return;
+  try{
+    const r = await fetch(API+'/detection/stats');
+    const d = await r.json();
+    const{total_inspected:ti,total_defects:td,defect_rate:dr,
+          pending_uploads:pu,sim_pass:sp,sim_fail:sf} = d;
+
+    if(td > prevDefects){
+      showBadge('FAIL');
+      uploadsDone += td - prevDefects;
+      prevDefects  = td;
+    } else if(ti > 0){
+      showBadge('PASS');
+    }
+
+    const rate = dr.toFixed(1)+'%';
+    $('hud-rate').textContent = rate;
+    updateStats(ti, td, dr, uploadsDone, pu, sp, sf);
+    $('aws-count').textContent = uploadsDone+' files';
+  }catch{}
+}
+
+async function pollCloud(){
+  try{
+    const r = await fetch(API+'/cloud/stats');
+    const d = await r.json();
+    setBars(d.fill_failures||0, d.seal_failures||0, d.both_failures||0, Math.max(d.total_defects,1));
+  }catch{}
+}
+
+async function pollLogs(){
+  try{
+    const r = await fetch(API+'/logs');
+    const d = await r.json();
+    if(d.logs && d.logs.length !== logEntries.length){
+      logEntries = d.logs;
+      renderLog();
+      if(logEntries.length>0){
+        const c = (logEntries[0].confidence*100).toFixed(0);
+        $('hud-conf').textContent = c+'%';
+      }
+    }
+  }catch{}
+}
+
+async function pollSimStats(){
+  try{
+    const r = await fetch(API+'/detection/stats');
+    const d = await r.json();
+    $('sim-pass').textContent = d.sim_pass || 0;
+    $('sim-fail').textContent = d.sim_fail || 0;
+  }catch{}
+}
+
+/* ═══════════════════════════════════════════
+   UI UPDATES
+═══════════════════════════════════════════ */
+function updateStats(ti,td,dr,upl,pend,sp,sf){
+  $('s-insp').textContent = ti;
+  $('s-def').textContent  = td;
+  $('s-rate').textContent = dr.toFixed(1)+'%';
+  $('s-upl').textContent  = upl;
+  $('s-pend').textContent = Math.max(0,pend);
+  $('sim-pass').textContent = sp;
+  $('sim-fail').textContent = sf;
+}
+
+function setBars(fill,seal,both,max){
+  const pct = v => Math.round((v/max)*100)+'%';
+  $('b-fill').style.width = pct(fill);
+  $('b-seal').style.width = pct(seal);
+  $('b-both').style.width = pct(both);
+  $('bn-fill').textContent = fill;
+  $('bn-seal').textContent = seal;
+  $('bn-both').textContent = both;
+}
+
+function showBadge(r){
+  badge.textContent = r==='PASS' ? '✓ PASS' : '✗ FAIL';
+  badge.className   = 'result-badge '+(r==='PASS'?'pass':'fail');
+  clearTimeout(lastBadge);
+  lastBadge = setTimeout(()=>{ badge.className='result-badge'; badge.style.opacity='0'; }, 2200);
+}
+
+function renderLog(){
+  const empty = logEntries.length === 0;
+  $('log-empty').style.display = empty ? 'block' : 'none';
+  $('log-count').textContent   = logEntries.length+' event'+(logEntries.length!==1?'s':'');
+  document.querySelectorAll('.log-entry').forEach(e=>e.remove());
+  logEntries.slice(0,50).forEach(log=>{
+    const el  = document.createElement('div');
+    el.className = 'log-entry';
+    const ts   = new Date(log.timestamp).toLocaleTimeString('en-IN',{hour12:false});
+    const pass = log.overall_status==='PASS';
+    el.innerHTML = `
+      <div class="log-top">
+        <span class="log-badge ${pass?'pass':'fail'}">${pass?'✓ PASS':'✗ FAIL'}</span>
+        <span class="log-ts">${ts}</span>
+      </div>
+      <div class="log-detail">OBJ: <b>${log.object_type}</b> &nbsp; FILL: <b>${log.fill_status}</b> &nbsp; SEAL: <b>${log.seal_status}</b></div>
+      ${log.image_url?`<div class="log-url">↑ ${log.image_url}</div>`:''}`;
+    $('log-scroll').insertBefore(el, $('log-empty').nextSibling);
+  });
+}
+
+/* ═══════════════════════════════════════════
+   TOAST
+═══════════════════════════════════════════ */
+function toast(msg, type='accent'){
+  const colors = {green:'var(--green)',red:'var(--red)',amber:'var(--amber)',accent:'var(--accent)'};
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = `<div class="dot" style="background:${colors[type]};animation:none"></div>${msg}`;
+  $('toasts').appendChild(t);
+  setTimeout(()=>t.remove(), 3100);
+}
+
+/* ═══════════════════════════════════════════
+   BOOT
+═══════════════════════════════════════════ */
+checkHealth();
+setInterval(pollStats,    POLL_MS);
+setInterval(pollCloud,    3000);
+setInterval(pollLogs,     2000);
+setInterval(pollSimStats, 2000);
+</script>
+</body>
+</html>
